@@ -15,7 +15,7 @@ export const getSharedReport = createServerFn({ method: "GET" })
 
     const { data: report } = await supabaseAdmin
       .from("reports")
-      .select("id, title, summary, created_at, brand_id, run_id, is_shared")
+      .select("id, title, summary, created_at, org_id, brand_id, run_id, is_shared")
       .eq("share_token", data.token)
       .eq("is_shared", true)
       .maybeSingle();
@@ -26,7 +26,10 @@ export const getSharedReport = createServerFn({ method: "GET" })
       .from("brands")
       .select("name, domain, country, language, description, is_demo")
       .eq("id", report.brand_id)
+      .eq("org_id", report.org_id)
       .single();
+
+    if (!brand) return { found: false as const };
 
     const { data: run } = report.run_id
       ? await supabaseAdmin
@@ -35,8 +38,12 @@ export const getSharedReport = createServerFn({ method: "GET" })
             "id, label, model_label, provider, search_mode, mode, status, started_at, completed_at, total_prompts, metrics",
           )
           .eq("id", report.run_id)
+          .eq("org_id", report.org_id)
+          .eq("brand_id", report.brand_id)
           .single()
       : { data: null };
+
+    if (report.run_id && !run) return { found: false as const };
 
     const { data: results } = report.run_id
       ? await supabaseAdmin
@@ -45,6 +52,7 @@ export const getSharedReport = createServerFn({ method: "GET" })
             "id, prompt_text, intent, classification, classification_reason, competitor_mentions",
           )
           .eq("run_id", report.run_id)
+          .eq("org_id", report.org_id)
           .order("classification", { ascending: true })
       : { data: [] };
 
@@ -52,14 +60,16 @@ export const getSharedReport = createServerFn({ method: "GET" })
       .from("actions")
       .select("id, title, category, rationale, priority, status")
       .eq("brand_id", report.brand_id)
+      .eq("org_id", report.org_id)
       .order("priority", { ascending: true })
       .limit(12);
 
-    const citations = report.run_id
+    const citations = results?.length
       ? (
           await supabaseAdmin
             .from("citations")
             .select("id, url, domain, is_brand_domain, result_id")
+            .eq("org_id", report.org_id)
             .in(
               "result_id",
               (results ?? []).map((r) => r.id),
